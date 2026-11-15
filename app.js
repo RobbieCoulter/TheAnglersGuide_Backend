@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const Joi = require("joi");
 const app = express();
 
 app.use(express.static("public"));
@@ -67,6 +68,71 @@ let locations = [
 
 app.get("/api/locations", (req, res) => {
   res.send(locations);
+});
+
+let gearReviews = [
+  {
+    _id: 1,
+    name: "Shimano Stradic",
+    category: "Reel",
+    rating: 5,
+    description: "A smooth and reliable spinning reel that works great for both freshwater and saltwater fishing."
+  },
+  {
+    _id: 2,
+    name: "Ugly Stik GX2",
+    category: "Rod",
+    rating: 4,
+    description: "A durable fishing rod that is affordable and great for beginners."
+  },
+  {
+    _id: 3,
+    name: "Z-Man Trout Trick",
+    category: "Lure",
+    rating: 5,
+    description: "A great soft plastic lure for catching redfish and speckled trout."
+  },
+  {
+    _id: 4,
+    name: "PowerPro Braided Line",
+    category: "Line",
+    rating: 5,
+    description: "Strong braided fishing line that works well for many different types of fishing."
+  }
+];
+
+app.get("/api/gear", (req, res) => {
+  res.send(gearReviews);
+});
+
+app.post("/api/gear", (req, res) => {
+  const schema = Joi.object({
+    name: Joi.string().min(3).required(),
+    category: Joi.string().valid("Rod", "Reel", "Lure", "Line", "Other").required(),
+    rating: Joi.number().integer().min(1).max(5).required(),
+    description: Joi.string().min(10).required()
+  });
+
+  const result = schema.validate(req.body);
+
+  if (result.error) {
+    return res.status(400).send({
+      success: false,
+      message: result.error.details[0].message
+    });
+  }
+
+  const newReview = {
+    _id: gearReviews.length + 1,
+    ...result.value
+  };
+
+  gearReviews.push(newReview);
+
+  res.status(201).send({
+    success: true,
+    review: newReview
+  });
 });
 
 app.listen(process.env.PORT || 3000, () => {
