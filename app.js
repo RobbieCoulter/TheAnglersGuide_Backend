@@ -66,6 +66,8 @@ let locations = [
   }
 ];
 
+let nextId = 5;
+
 app.get("/api/locations", (req, res) => {
   res.send(locations);
 });
@@ -106,25 +108,19 @@ app.get("/api/gear", (req, res) => {
 });
 
 app.post("/api/gear", (req, res) => {
-  const schema = Joi.object({
-    name: Joi.string().min(3).required(),
-    category: Joi.string().valid("Rod", "Reel", "Lure", "Line", "Other").required(),
-    rating: Joi.number().integer().min(1).max(5).required(),
-    description: Joi.string().min(10).required()
-  });
+  const isValidReview = validateReview(req.body);
 
-  const result = schema.validate(req.body);
-
-  if (result.error) {
-    return res.status(400).send({
-      success: false,
-      message: result.error.details[0].message
-    });
+  if (isValidReview.error) {
+    res.status(400).send(isValidReview.error.details[0].message);
+    return;
   }
 
   const newReview = {
-    _id: gearReviews.length + 1,
-    ...result.value
+    _id: nextId++,
+    name: isValidReview.value.name,
+    category: isValidReview.value.category,
+    rating: isValidReview.value.rating,
+    description: isValidReview.value.description
   };
 
   gearReviews.push(newReview);
@@ -135,6 +131,61 @@ app.post("/api/gear", (req, res) => {
   });
 });
 
+app.put("/api/gear/:id", (req, res) => {
+  const isValidUpdate = validateReview(req.body);
+
+  if (isValidUpdate.error) {
+    res.status(400).send(isValidUpdate.error.details[0].message);
+    return;
+  }
+
+  const review = gearReviews.find((review) => review._id === Number(req.params.id));
+
+  if (!review) {
+    res.status(404).send("We couldn't locate the review to edit");
+    return;
+  }
+
+  review.name = isValidUpdate.value.name;
+  review.category = isValidUpdate.value.category;
+  review.rating = isValidUpdate.value.rating;
+  review.description = isValidUpdate.value.description;
+
+  res.status(200).send(review);
+});
+
+app.delete("/api/gear/:id", (req, res) => {
+  const schema = Joi.number().integer().min(1).required();
+  const isValidId = schema.validate(req.params.id);
+
+  if (isValidId.error) {
+    res.status(400).send(isValidId.error.details[0].message);
+    return;
+  }
+
+  const review = gearReviews.find((review) => review._id === isValidId.value);
+
+  if (!review) {
+    res.status(404).send("We couldn't locate the review to delete");
+    return;
+  }
+
+  gearReviews = gearReviews.filter((review) => review._id !== isValidId.value);
+
+  res.status(200).send(review);
+});
+
+const validateReview = (review) => {
+  const schema = Joi.object({
+    name: Joi.string().trim().min(3).required(),
+    category: Joi.string().valid("Rod", "Reel", "Lure", "Line", "Other").required(),
+    rating: Joi.number().integer().min(1).max(5).required(),
+    description: Joi.string().trim().min(10).required()
+  });
+
+  return schema.validate(review);
+};
+
 app.listen(process.env.PORT || 3000, () => {
   console.log("I'm listening");
-});
+}); 
