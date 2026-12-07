@@ -1,11 +1,50 @@
 const express = require("express");
 const cors = require("cors");
+const multer = require("multer");
 const Joi = require("joi");
+const mongoose = require("mongoose");
+require("dotenv").config();
 const app = express();
 
 app.use(express.static("public"));
 app.use(express.json());
 app.use(cors());
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, "./public/images/");
+  },
+  filename: (req, file, cb) => {
+    cb(null, Date.now() + "-" + file.originalname);
+  }
+});
+
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    cb(null, ["image/jpeg", "image/png", "image/webp"].includes(file.mimetype));
+  }
+});
+
+mongoose
+  .connect(process.env.MONGODB_URI)
+  .then(() => {
+    console.log("connected to mongodb");
+  })
+  .catch((error) => {
+    console.log("couldn't connect to mongodb", error);
+  });
+
+const reviewSchema = new mongoose.Schema({
+  name: String,
+  category: String,
+  rating: Number,
+  description: String,
+  main_image: String
+});
+
+const Review = mongoose.model("Review", reviewSchema);
 
 let locations = [
   {
@@ -66,48 +105,16 @@ let locations = [
   }
 ];
 
-let nextId = 5;
-
 app.get("/api/locations", (req, res) => {
   res.send(locations);
 });
 
-let gearReviews = [
-  {
-    _id: 1,
-    name: "Shimano Stradic",
-    category: "Reel",
-    rating: 5,
-    description: "A smooth and reliable spinning reel that works great for both freshwater and saltwater fishing."
-  },
-  {
-    _id: 2,
-    name: "Ugly Stik GX2",
-    category: "Rod",
-    rating: 4,
-    description: "A durable fishing rod that is affordable and great for beginners."
-  },
-  {
-    _id: 3,
-    name: "Z-Man Trout Trick",
-    category: "Lure",
-    rating: 5,
-    description: "A great soft plastic lure for catching redfish and speckled trout."
-  },
-  {
-    _id: 4,
-    name: "PowerPro Braided Line",
-    category: "Line",
-    rating: 5,
-    description: "Strong braided fishing line that works well for many different types of fishing."
-  }
-];
-
-app.get("/api/gear", (req, res) => {
-  res.send(gearReviews);
+app.get("/api/gear", async (req, res) => {
+  const reviews = await Review.find();
+  res.send(reviews);
 });
 
-app.post("/api/gear", (req, res) => {
+app.post("/api/gear", upload.single("img"), async (req, res) => {
   const isValidReview = validateReview(req.body);
 
   if (isValidReview.error) {
@@ -115,15 +122,18 @@ app.post("/api/gear", (req, res) => {
     return;
   }
 
-  const newReview = {
-    _id: nextId++,
+  const review = new Review({
     name: isValidReview.value.name,
     category: isValidReview.value.category,
     rating: isValidReview.value.rating,
     description: isValidReview.value.description
-  };
+  });
 
-  gearReviews.push(newReview);
+  if (req.file) {
+    review.main_image = req.file.filename;
+  }
+
+  const newReview = await review.save();
 
   res.status(201).send({
     success: true,
@@ -131,7 +141,7 @@ app.post("/api/gear", (req, res) => {
   });
 });
 
-app.put("/api/gear/:id", (req, res) => {
+app.put("/api/gear/:id", upload.single("img"), async (req, res) => {
   const isValidUpdate = validateReview(req.body);
 
   if (isValidUpdate.error) {
@@ -139,38 +149,48 @@ app.put("/api/gear/:id", (req, res) => {
     return;
   }
 
-  const review = gearReviews.find((review) => review._id === Number(req.params.id));
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(400).send("Invalid review ID");
+    return;
+  }
 
-  if (!review) {
+  const fieldsToUpdate = {
+    name: isValidUpdate.value.name,
+    category: isValidUpdate.value.category,
+    rating: isValidUpdate.value.rating,
+    description: isValidUpdate.value.description
+  };
+
+  if (req.file) {
+    fieldsToUpdate.main_image = req.file.filename;
+  }
+
+  const success = await Review.updateOne(
+    { _id: req.params.id },
+    fieldsToUpdate
+  );
+
+  if (success.matchedCount === 0) {
     res.status(404).send("We couldn't locate the review to edit");
     return;
   }
 
-  review.name = isValidUpdate.value.name;
-  review.category = isValidUpdate.value.category;
-  review.rating = isValidUpdate.value.rating;
-  review.description = isValidUpdate.value.description;
-
+  const review = await Review.findById(req.params.id);
   res.status(200).send(review);
 });
 
-app.delete("/api/gear/:id", (req, res) => {
-  const schema = Joi.number().integer().min(1).required();
-  const isValidId = schema.validate(req.params.id);
-
-  if (isValidId.error) {
-    res.status(400).send(isValidId.error.details[0].message);
+app.delete("/api/gear/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(400).send("Invalid review ID");
     return;
   }
 
-  const review = gearReviews.find((review) => review._id === isValidId.value);
+  const review = await Review.findByIdAndDelete(req.params.id);
 
   if (!review) {
     res.status(404).send("We couldn't locate the review to delete");
     return;
   }
-
-  gearReviews = gearReviews.filter((review) => review._id !== isValidId.value);
 
   res.status(200).send(review);
 });
